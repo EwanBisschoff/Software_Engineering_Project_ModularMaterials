@@ -62,6 +62,32 @@ The default renderer uses the locally built `modularmaterials-marp` image.
 Commands above run from the repository root. The script also works from another
 directory when given correct script, manifest and executable paths.
 
+## Simple UI for all scripts
+
+The repository includes a minimal browser UI that covers all user-facing scripts:
+
+- `create_module.py`
+- `import_module.py` (single file and full `Import/` batch)
+- `compose_course.py`
+- `build_course.py`
+
+Start it locally:
+
+```sh
+python Scripts/ui_server.py
+```
+
+Then open `http://127.0.0.1:8000`.
+
+Or start it in Docker:
+
+```sh
+docker compose up --build ui
+```
+
+The UI writes to the same project folders (`Modules/`, `build/`, `output/`,
+`Import/done/`) and shows success/error output directly after each action.
+
 ## Shared images (US-1.3)
 
 Store reusable images in `Assets/images/`. Each image path is relative to the

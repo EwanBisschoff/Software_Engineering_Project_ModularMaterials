@@ -1,4 +1,23 @@
 services:
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /app
+    ports:
+      - "8000:8000"
+    volumes:
+      - "./Scripts:/app/Scripts"
+      - "./Templates:/app/Templates:ro"
+      - "./Modules:/app/Modules"
+      - "./Courses:/app/Courses"
+      - "./Import:/app/Import"
+      - "./Assets:/app/Assets"
+      - "./Theme:/app/Theme"
+      - "./build:/app/build"
+      - "./output:/app/output"
+    entrypoint: ["/opt/venv/bin/python", "Scripts/ui_server.py"]
+
   course-composer:
     build:
       context: .
