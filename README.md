@@ -257,3 +257,136 @@ sample remains in the repository; current course builds use the root `Theme/`,
 - Aylin: Requirements Engineer / Software Designer
 - Daniela: Project Manager / Developer
 - Ewan: Developer / DevOps Engineer
+
+
+
+# Startup Linux:
+systemctl --user start docker-desktop
+docker compose up
+docker compose run --rm module-generator
+
+___RUN Script create_module.py:
+python3 Scripts/create_module.py
+
+___create_module should ask in the console:
+
+    python3 Scripts/create_module.py
+    === Create a New Learning Module ===
+    Module title: 
+    Author: 
+    Version [1.0]: 
+    Tags (comma-separated): 
+
+    If Error: Title, author and version are required.
+
+
+# Startup Windows in Powershell:
+Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+docker compose up
+
+Run module generator (in a separate terminal)
+docker compose run --rm module-generator
+
+____RUN Script create_module.py:
+
+python Scripts/create_module.py 
+ODER
+py Scripts/create_module.py
+
+____create_module should ask in the console:
+
+    === Create a New Learning Module ===
+    Module title: 
+    Author: 
+    Version [1.0]: 
+    Tags (comma-separated): 
+
+    If Error: Title, author and version are required.
+
+# FHTW Theme and Layout (US-3.1 / US-3.2)
+
+The FHTW theme and layout classes are implemented in `Theme/your.css`.
+
+Features:
+- FHTW styling for generated slides
+- Automatic page numbers
+- Automatic overview slide from `##` headings
+- Two-column layout using the `.columns` CSS class
+- FHTW background image and logo
+- PDF generation with Marp
+
+## Run on Windows
+
+Generate the course PDF:
+
+```powershell
+py Scripts/build_course.py courses/software-engineering.yml
+```
+
+The generated PDF is stored in:
+
+```text
+output/software-engineering.pdf
+```
+
+Open the generated PDF:
+
+```powershell
+start output\software-engineering.pdf
+```
+
+## Two-column layout
+
+To create a two-column slide, use the following structure inside a Markdown module:
+
+```html
+<div class="columns">
+<div>
+
+### First column
+
+Content for the first column.
+
+</div>
+
+<div>
+
+### Second column
+
+Content for the second column.
+
+</div>
+</div>
+```
+
+The `.columns` class automatically displays both sections next to each other.
+## US-3.2 Layout Classes
+
+The FHTW theme provides reusable layout classes for Marp slides.
+
+### Title
+Used for the first slide. It shows the FHTW background image and the title.
+
+### Chapter
+Use:
+
+`<!-- _class: chapter -->`
+
+Shows a chapter title in the center of the slide.
+
+### Two Columns
+Use the `.columns` class to display content in two columns.
+
+### Code
+Use:
+
+`<!-- _class: code -->`
+
+Displays code in a styled code box.
+
+### Exercise
+Use:
+
+`<!-- _class: exercise -->`
+
+Displays exercises in a separate styled area.

@@ -1,72 +1,202 @@
 /* @theme fhtw */
 @import 'default';
 
-/* Baseline from the supplied FHTW theme. Formal CI sign-off is pending. */
 section {
     --fhtw-blue: #00689d;
     --fhtw-dark: #333333;
+
     font-family: Arial, 'Liberation Sans', Helvetica, sans-serif;
     font-size: 24px;
     line-height: 1.4;
     color: var(--fhtw-dark);
+
     background: #ffffff;
-    padding: 158px 60px 80px;
+    padding: 60px 60px 80px;
+
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
-    border-bottom: 8px solid var(--fhtw-blue);
+
     box-sizing: border-box;
     position: relative;
 }
 
-h1, h2 { color: var(--fhtw-blue); }
-h1 { font-size: 42px; }
-h2 { font-size: 32px; }
-h3 { font-size: 26px; }
-p, li { font-size: 24px; }
 
-/* Reuse the repository-supplied branding image, cropped by CSS to its logo
-   region, without distorting it or creating an unofficial replacement logo. */
-header {
-    position: absolute;
-    top: 20px;
-    right: 60px;
-    left: auto;
-    width: 260px;
-    height: 130px;
-    overflow: hidden;
+/* ---------- HEADINGS ---------- */
+
+h1, h2 {
+    color: #000000;
 }
 
-header img {
-    position: absolute;
-    left: -24px;
-    top: -20px;
-    width: 896px;
-    height: 504px;
-    max-width: none;
-    max-height: none;
+h1 {
+    font-size: 42px;
 }
+
+h2 {
+    font-size: 32px;
+}
+
+h3 {
+    font-size: 26px;
+}
+
+p, li {
+    font-size: 24px;
+}
+
+
+/* ---------- FOOTER ON NORMAL SLIDES ---------- */
 
 footer {
     position: absolute;
-    left: 60px;
-    bottom: 25px;
-    max-width: 1000px;
+
+    left: 0;
+    right: 0;
+    bottom: 0;
+
+    height: 62px;
+
+    padding: 18px 60px 0;
+
+    border-top: 1px solid #999999;
+
+    box-sizing: border-box;
+
     font-size: 16px;
-    color: #444444;
+    color: #000000;
+
+    text-align: right;
 }
+
+
+/* ---------- PAGE NUMBER ---------- */
 
 section::after {
     content: attr(data-marpit-pagination);
+
     position: absolute;
-    bottom: 25px;
-    right: 60px;
+
+    left: 60px;
+    bottom: 20px;
+
     font-size: 16px;
     color: #444444;
+
+    z-index: 2;
 }
 
-img { max-width: 100%; max-height: 320px; object-fit: contain; }
-.columns { display: flex; gap: 40px; align-items: flex-start; }
-.columns > div { flex: 1; min-width: 0; }
-.columns img { width: 100%; height: auto; }
-section.lead { justify-content: center; }
+
+/* ---------- TITLE / COVER SLIDE ---------- */
+
+section.lead {
+    padding: 0;
+
+    justify-content: center;
+    align-items: center;
+
+    text-align: center;
+    color: white;
+
+    background-image:
+        linear-gradient(
+            rgba(0, 0, 0, 0.25),
+            rgba(0, 0, 0, 0.25)
+        ),
+        url("./images/fh_technikum_wien_bg+logo_gross.jpg");
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+
+/* Title on cover */
+
+section.lead h1,
+section.lead h2,
+section.lead h3,
+section.lead p {
+    color: white;
+}
+
+
+/* No page number on cover */
+
+section.lead::after {
+    display: none;
+}
+
+
+/* No footer on cover */
+
+section.lead footer {
+    display: none;
+}
+
+
+/* ---------- IMAGES ---------- */
+
+img {
+    max-width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+}
+
+
+/* ---------- TWO COLUMN LAYOUT (US-3.2) ---------- */
+
+.columns {
+    display: flex;
+    gap: 40px;
+    align-items: flex-start;
+}
+
+.columns > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.columns img {
+    width: 100%;
+    height: auto;
+}
+/* ---------- CHAPTER LAYOUT (US-3.2) ---------- */
+
+section.chapter {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+section.chapter h1,
+section.chapter h2 {
+    font-size: 48px;
+    color: #00689d;
+}
+/* ---------- CODE LAYOUT (US-3.2) ---------- */
+
+section.code pre {
+    background: #f3f3f3;
+    border-left: 6px solid #00689d;
+    padding: 20px;
+    border-radius: 4px;
+}
+
+section.code code {
+    font-size: 20px;
+}
+/* ---------- EXERCISE LAYOUT (US-3.2) ---------- */
+
+section.exercise {
+    background: #f7f9fa;
+}
+
+section.exercise h2 {
+    color: #00689d;
+}
+
+section.exercise ul {
+    border-left: 6px solid #00689d;
+    padding: 20px 20px 20px 50px;
+    background: #ffffff;
+}

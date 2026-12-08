@@ -103,8 +103,7 @@ def build_course(manifest_path, renderer="docker", marp="marp", prepare_only=Fal
     metadata = yaml.safe_dump({
         "marp": True, "theme": theme_name, "paginate": True,
         "title": manifest["title"],
-        **({"footer": f'{manifest["title"]} | FH Technikum Wien',
-            "header": f'![FH Technikum Wien]({embed_asset("images/fh_technikum_wien_bg+logo_gross.jpg", source_theme)})'}
+        **({"footer": "Software Engineering | SEPJ | BWI5",}
            if manifest["theme"] == "fhtw" else {"footer": manifest["title"]}),
     }, allow_unicode=True, sort_keys=False)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
