@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from build_course import build_course
 from compose_course import load_course
 from create_module import create_module
+from create_course import create_course
 from import_module import (
     IMPORT_DIR,
     MODULES_DIR,
@@ -99,7 +100,7 @@ h1 { margin: 0; font-size: 30px; }
 h2 { margin: 2px 0 10px; font-size: 19px; }
 form { display: grid; gap: 8px; }
 label { font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
-input, select, button {
+input, select, textarea, button {
   width: 100%;
   border-radius: 8px;
   border: 1px solid #c8d3e2;
@@ -193,6 +194,15 @@ def _render_result(ok: bool, title: str, details: str) -> str:
 
 def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
     try:
+        if action == "create-course":
+            output_file = create_course(
+                _get_field(form, "title"),
+                [line.strip() for line in _get_field(form, "modules").splitlines() if line.strip()],
+                _get_field(form, "theme", "fhtw"),
+                filename=_get_field(form, "filename") or None,
+            )
+            return True, "Course created", f"{output_file}\nUse this manifest in Validate Manifest or Build PDF."
+
         if action == "create-module":
             title = _get_field(form, "title")
             author = _get_field(form, "author")
@@ -273,6 +283,10 @@ def _render_page(result_html: str = "") -> str:
     manifests = _list_files(BASE_DIR / "Courses", "*.y*ml")
     imports = _list_files(BASE_DIR / "Import", "*.md")
     modules = _list_files(BASE_DIR / "Modules", "*.md")
+    theme_options = '<option value="fhtw">FHTW (default)</option>' + "".join(
+        f'<option value="../Theme/{escape(name)}">{escape(name)}</option>'
+        for name in _list_files(BASE_DIR / "Theme", "*.css") if name != "your.css"
+    )
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     manifest_options = "".join(
         f"<option value=\"Courses/{escape(name)}\"></option>" for name in manifests
@@ -304,7 +318,7 @@ def _render_page(result_html: str = "") -> str:
 <body>
   <main>
     <h1>ModularMaterials Script UI</h1>
-    <p class="subtitle">Simple interface for create_module, import_module, compose_course, and build_course.</p>
+    <p class="subtitle">Simple interface for create_module, create_course, import_module, compose_course, and build_course.</p>
 
     <datalist id="manifests">{manifest_options}</datalist>
     <datalist id="imports">{import_options}</datalist>
@@ -315,6 +329,7 @@ def _render_page(result_html: str = "") -> str:
         <button class="action-btn active" type="button" data-action-target="create-module">Create Module</button>
         <button class="action-btn" type="button" data-action-target="import-module">Import Single File</button>
         <button class="action-btn" type="button" data-action-target="import-all">Process Import Folder</button>
+        <button class="action-btn" type="button" data-action-target="create-course">Create Course</button>
         <button class="action-btn" type="button" data-action-target="compose-course">Validate Manifest</button>
         <button class="action-btn" type="button" data-action-target="build-course">Build PDF</button>
       </aside>
@@ -360,6 +375,20 @@ def _render_page(result_html: str = "") -> str:
             <label>Tags (CSV, if missing)<input name="tags" placeholder="software, intro"></label>
             <button class="secondary" type="submit">Import All</button>
             <p class="help">Imported files are moved to Import/done.</p>
+          </form>
+        </article>
+
+        <article class="card action-card" data-action-card="create-course">
+          <h2>Create Course</h2>
+          <form method="post" action="/run/create-course">
+            <label>Course title<input name="title" required></label>
+            <label>Filename (optional)<input name="filename" placeholder="my-course.yaml"></label>
+            <label>Theme<select name="theme">{theme_options}</select></label>
+            <label>Available module<select id="course-module"><option value="">Choose a module</option>{''.join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in modules)}</select></label>
+            <button type="button" id="add-course-module" class="secondary">Add Module</button>
+            <label>Modules in teaching order<textarea id="course-modules" name="modules" rows="6" required placeholder="one-module.md&#10;another-module.md"></textarea></label>
+            <p class="help">One filename per line. Edit the lines to reorder or remove modules. Saves a new manifest in Courses/ without copying modules.</p>
+            <button type="submit">Create Course</button>
           </form>
         </article>
 
@@ -411,6 +440,11 @@ def _render_page(result_html: str = "") -> str:
     <p class="footer">Updated: {escape(timestamp)} | Project path: {escape(str(BASE_DIR))}</p>
   </main>
   <script>
+    document.getElementById("add-course-module").addEventListener("click", () => {{
+      const module = document.getElementById("course-module").value;
+      const ordered = document.getElementById("course-modules");
+      if (module) ordered.value = ordered.value.trim() + (ordered.value.trim() ? "\\n" : "") + module;
+    }});
     const buttons = Array.from(document.querySelectorAll(".action-btn"));
     const cards = Array.from(document.querySelectorAll(".action-card"));
 

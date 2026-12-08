@@ -39,6 +39,7 @@ class ManifestLoader(yaml.SafeLoader):
 class Course:
     title: str
     modules: tuple[Path, ...]
+    theme: str = "fhtw"
 
 
 def load_course(manifest_path, modules_dir=MODULES_DIR):
@@ -55,14 +56,22 @@ def load_course(manifest_path, modules_dir=MODULES_DIR):
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid YAML in {manifest_path}: {error}") from error
 
+    return parse_course(manifest, manifest_path, modules_dir)
+
+
+def parse_course(manifest, manifest_path, modules_dir=MODULES_DIR):
+    """Validate manifest data before reading or creating a course file."""
+    manifest_path = Path(manifest_path).resolve()
     if not isinstance(manifest, dict):
         raise ValueError("The course manifest must be a YAML mapping.")
-    unknown = manifest.keys() - {"title", "modules"}
+    unknown = manifest.keys() - {"title", "modules", "theme"}
     if unknown:
         raise ValueError(f"Unknown course fields: {', '.join(map(str, unknown))}")
     title = manifest.get("title")
     if not isinstance(title, str) or not title.strip():
         raise ValueError("The course title must be a non-empty string.")
+    theme = manifest.get("theme", "fhtw")
+    resolve_theme(theme, manifest_path)
     references = manifest.get("modules")
     if not isinstance(references, list) or not references:
         raise ValueError("The course modules must be a non-empty ordered list.")
@@ -91,7 +100,26 @@ def load_course(manifest_path, modules_dir=MODULES_DIR):
             raise ValueError(f"{label} does not exist or is not a file: {module}")
         modules.append(module)
 
-    return Course(title=title.strip(), modules=tuple(modules))
+    return Course(title=title.strip(), modules=tuple(modules), theme=theme)
+
+
+def resolve_theme(theme, manifest_path):
+    """Return the Marp name and source CSS; paths are manifest-relative."""
+    if not isinstance(theme, str) or not theme.strip():
+        raise ValueError("Theme must be 'fhtw' or a relative CSS path.")
+    if theme == "fhtw":
+        path = BASE_DIR / "Theme" / "your.css"
+    else:
+        path = Path(theme)
+        if path.is_absolute() or path.suffix.lower() != ".css":
+            raise ValueError("Theme must be 'fhtw' or a relative CSS path.")
+        path = (Path(manifest_path).resolve().parent / path).resolve()
+    if not path.is_file():
+        raise ValueError(f"Theme CSS does not exist: {path}")
+    declarations = re.findall(r"/\*\s*@theme\s+([a-zA-Z0-9_-]+)\s*\*/", path.read_text(encoding="utf-8"))
+    if len(declarations) != 1:
+        raise ValueError(f"Theme CSS must declare exactly one /* @theme name */: {path}")
+    return declarations[0], path
 
 
 def main(argv=None):

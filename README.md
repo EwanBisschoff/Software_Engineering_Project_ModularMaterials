@@ -66,6 +66,7 @@ directory when given correct script, manifest and executable paths.
 
 The repository includes a minimal browser UI that covers all user-facing scripts:
 
+- `create_course.py` (title, ordered modules, per-course theme)
 - `create_module.py`
 - `import_module.py` (single file and full `Import/` batch)
 - `compose_course.py`
@@ -179,6 +180,32 @@ It writes a new `.md` file into `Modules/` using `Templates/module_template.md`
 and refuses to overwrite an existing module. Edit that file to add teaching
 content and shared image references.
 
+## Create a course and choose its theme (US-2.4)
+
+A course is a YAML manifest referencing existing modules in teaching order.
+Create one with the browser UI's **Create Course** action, or from the project root:
+
+```sh
+python Scripts/create_course.py "My course" shared-assets-demo.md shared-assets-reuse.md
+python Scripts/create_course.py "Minimal course" shared-assets-demo.md --theme ../Theme/minimal.css
+```
+
+This saves `Courses/my-course.yaml` (or `minimal-course.yaml`) and refuses to
+overwrite an existing file. Use `--filename another-name.yaml` to choose a filename.
+At least one existing module is required; module sources are never copied.
+In the UI, add modules using the picker, then edit the lines to reorder or remove them.
+After saving, select the new manifest in **Validate Manifest** or **Build PDF**.
+
+Manifests accept an optional `theme` field; omitting it selects the existing FHTW
+layout and branding. Explicit `theme: fhtw` does the same. For another design, use
+`theme: ../Theme/minimal.css`, or another CSS path relative to the manifest.
+Custom CSS must contain exactly one Marp declaration such as `/* @theme minimal */`.
+Images in CSS resolve relative to the CSS file and are embedded during preparation.
+Custom themes use the course title as footer and supply their own branding.
+Missing or invalid theme files fail before rendering. Theme selection also works
+with the older filename-list manifests. Add CSS files to `Theme/` to expose them
+in the UI dropdown.
+
 ## Compose a course (US-1.2)
 
 A manifest's ordered `modules` list defines the teaching order without copying
@@ -193,8 +220,8 @@ modules:
 
 Save this in `Courses/my-course.yaml`. Each entry contains exactly one `id` or
 `path`. An ID is a lowercase filename stem directly in `Modules/`, using letters,
-digits and single hyphens. A path is relative to the manifest. Supply only
-`title` and `modules`, with a non-empty title and list. Reorder the list to change
+digits and single hyphens. A path is relative to the manifest. Supply
+`title`, `modules`, and optionally `theme`, with a non-empty title and list. Reorder the list to change
 the course order. Duplicate YAML keys and missing modules are rejected.
 
 Inspect ordered paths without building a PDF:

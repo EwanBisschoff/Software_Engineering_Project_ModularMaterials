@@ -1,0 +1,5 @@
+title: Minimal theme demo
+theme: ../Theme/minimal.css
+modules:
+  - id: shared-assets-demo
+  - id: shared-assets-reuse

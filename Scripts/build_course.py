@@ -1,4 +1,4 @@
-"""Build portable course slides with the shared FHTW theme and images."""
+"""Build portable course slides with per-course themes and shared images."""
 
 import argparse
 from pathlib import Path
@@ -10,17 +10,16 @@ import yaml
 
 if __package__:
     from .assets import embed_asset, embed_css_assets, embed_markdown_assets
-    from .compose_course import ManifestLoader, load_course
+    from .compose_course import ManifestLoader, load_course, resolve_theme
 else:
     from assets import embed_asset, embed_css_assets, embed_markdown_assets
-    from compose_course import ManifestLoader, load_course
+    from compose_course import ManifestLoader, load_course, resolve_theme
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODULES_DIR = BASE_DIR / "Modules"
 BUILD_DIR = BASE_DIR / "build"
 OUTPUT_DIR = BASE_DIR / "output"
-THEME_FILE = BASE_DIR / "Theme" / "your.css"
 
 
 def load_manifest(manifest_path):
@@ -32,17 +31,19 @@ def load_manifest(manifest_path):
     references = manifest.get("modules")
     if isinstance(references, list) and references and all(isinstance(ref, str) for ref in references):
         # Preserve the existing builder's Modules/-relative filename convention.
-        if set(manifest) != {"title", "modules"} or not isinstance(manifest["title"], str) or not manifest["title"].strip():
-            raise ValueError("A course needs a title and modules list only.")
+        if set(manifest) - {"title", "modules", "theme"} or not isinstance(manifest.get("title"), str) or not manifest["title"].strip():
+            raise ValueError("A course needs a title, modules list and optional theme.")
         modules = []
         for ref in references:
             module = (MODULES_DIR / ref).resolve()
             if not module.is_relative_to(MODULES_DIR.resolve()) or module.suffix.lower() != ".md" or not module.is_file():
                 raise ValueError(f"Invalid or missing module: {ref}")
             modules.append(module)
-        return {"title": manifest["title"].strip(), "modules": modules}
+        theme = manifest.get("theme", "fhtw")
+        resolve_theme(theme, manifest_path)
+        return {"title": manifest["title"].strip(), "modules": modules, "theme": theme}
     course = load_course(manifest_path)
-    return {"title": course.title, "modules": list(course.modules)}
+    return {"title": course.title, "modules": list(course.modules), "theme": course.theme}
 
 
 def module_body(text, source):
@@ -91,8 +92,8 @@ def build_course(manifest_path, renderer="docker", marp="marp", prepare_only=Fal
     manifest = load_manifest(manifest_path)
     combined = combine_modules(manifest)
     # Resolve theme resources before invoking a renderer, just like module images.
-    theme = embed_css_assets(THEME_FILE.read_text(encoding="utf-8"), THEME_FILE)
-    logo = embed_asset("images/fh_technikum_wien_bg+logo_gross.jpg", THEME_FILE)
+    theme_name, source_theme = resolve_theme(manifest["theme"], manifest_path)
+    theme = embed_css_assets(source_theme.read_text(encoding="utf-8"), source_theme)
     headings = list(dict.fromkeys(re.findall(r"^## (.+)$", combined, re.MULTILINE)))
     if headings:
         overview = "# All Titles\n\n" + "\n".join(f"- {heading}" for heading in headings)
@@ -100,9 +101,11 @@ def build_course(manifest_path, renderer="docker", marp="marp", prepare_only=Fal
         if len(parts) == 2:
             combined = parts[0] + "\n\n---\n\n" + overview + "\n\n---\n\n" + parts[1]
     metadata = yaml.safe_dump({
-        "marp": True, "theme": "fhtw", "paginate": True,
-        "title": manifest["title"], "footer": f'{manifest["title"]} | FH Technikum Wien',
-        "header": f'![FH Technikum Wien]({logo})',
+        "marp": True, "theme": theme_name, "paginate": True,
+        "title": manifest["title"],
+        **({"footer": f'{manifest["title"]} | FH Technikum Wien',
+            "header": f'![FH Technikum Wien]({embed_asset("images/fh_technikum_wien_bg+logo_gross.jpg", source_theme)})'}
+           if manifest["theme"] == "fhtw" else {"footer": manifest["title"]}),
     }, allow_unicode=True, sort_keys=False)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
