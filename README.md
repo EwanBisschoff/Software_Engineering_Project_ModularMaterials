@@ -76,7 +76,7 @@ Start it locally:
 
 ```sh
 python Scripts/ui_server.py
-# or choose another port if 8000 is in use
+# or choose another port if 8000 is in use - PREFFERED!
 python Scripts/ui_server.py --port 8001
 ```
 
