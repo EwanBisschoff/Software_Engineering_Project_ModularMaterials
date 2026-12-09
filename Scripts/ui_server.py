@@ -24,7 +24,11 @@ from import_module import (
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "0.0.0.0"
-DEFAULT_PORT = 8000
+DEFAULT_PORT = 8001
+
+# or choose another port if 8001 is in use
+# 8000 is in use with docker UI
+# python Scripts/ui_server.py --port 8002
 
 
 STYLE = """
