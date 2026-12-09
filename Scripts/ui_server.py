@@ -386,7 +386,10 @@ def _render_page(result_html: str = "") -> str:
             <label>Filename (optional)<input name="filename" placeholder="my-course.yaml"></label>
             <label>Theme<select name="theme">{theme_options}</select></label>
             <label>Available module<select id="course-module"><option value="">Choose a module</option>{''.join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in modules)}</select></label>
-            <button type="button" id="add-course-module" class="secondary">Add Module</button>
+            <div class="inline">
+              <button type="button" id="add-course-module" class="secondary">Add Module</button>
+              <button type="button" id="remove-course-module" class="secondary">Remove Module</button>
+            </div>
             <label>Modules in teaching order<textarea id="course-modules" name="modules" rows="6" required placeholder="one-module.md&#10;another-module.md"></textarea></label>
             <p class="help">One filename per line. Edit the lines to reorder or remove modules. Saves a new manifest in Courses/ without copying modules.</p>
             <button type="submit">Create Course</button>
@@ -445,6 +448,24 @@ def _render_page(result_html: str = "") -> str:
       const module = document.getElementById("course-module").value;
       const ordered = document.getElementById("course-modules");
       if (module) ordered.value = ordered.value.trim() + (ordered.value.trim() ? "\\n" : "") + module;
+    }});
+    document.getElementById("remove-course-module").addEventListener("click", () => {{
+      const module = document.getElementById("course-module").value;
+      const ordered = document.getElementById("course-modules");
+      if (!module) return;
+      let removed = false;
+      const lines = ordered.value
+        .split("\\n")
+        .map((line) => line.trim())
+        .filter((line) => {{
+          if (!line) return false;
+          if (!removed && line === module) {{
+            removed = true;
+            return false;
+          }}
+          return true;
+        }});
+      ordered.value = lines.join("\\n");
     }});
     const buttons = Array.from(document.querySelectorAll(".action-btn"));
     const cards = Array.from(document.querySelectorAll(".action-card"));
