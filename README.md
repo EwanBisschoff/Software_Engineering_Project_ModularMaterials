@@ -81,7 +81,7 @@ python Scripts/ui_server.py
 python Scripts/ui_server.py --port 8002
 ```
 
-Then open `http://127.0.0.1:8000`.
+Then open `http://127.0.0.1:8001`.
 
 Or start it in Docker:
 
