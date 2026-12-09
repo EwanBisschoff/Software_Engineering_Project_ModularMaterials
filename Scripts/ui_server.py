@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -500,8 +501,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer((DEFAULT_HOST, DEFAULT_PORT), Handler)
-    print(f"UI running on http://{DEFAULT_HOST}:{DEFAULT_PORT}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default=DEFAULT_HOST, help="Host address to bind")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP port to bind")
+    args = parser.parse_args()
+
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"UI running on http://{args.host}:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
