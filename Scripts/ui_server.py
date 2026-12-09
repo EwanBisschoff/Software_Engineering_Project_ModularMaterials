@@ -187,6 +187,11 @@ def _as_tags(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
+def _resolve_project_path(path: str | Path) -> Path:
+  raw = Path(path)
+  return raw if raw.is_absolute() else BASE_DIR / raw
+
+
 def _render_result(ok: bool, title: str, details: str) -> str:
     css = "ok" if ok else "err"
     return (
@@ -221,15 +226,16 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             author = _get_field(form, "author") or None
             version = _get_field(form, "version", "1.0") or "1.0"
             tags = _as_tags(_get_field(form, "tags"))
-            modules_dir = Path(_get_field(form, "modules_dir") or MODULES_DIR)
+            modules_dir = _resolve_project_path(_get_field(form, "modules_dir") or MODULES_DIR)
             if not source:
               return False, "Import failed", "Please provide a source file."
-            target = import_module(source, author, version, tags, modules_dir)
+            source_path = _resolve_project_path(source)
+            target = import_module(source_path, author, version, tags, modules_dir)
             return True, "File imported", str(target)
 
         if action == "import-all":
-            import_dir = Path(_get_field(form, "import_dir") or IMPORT_DIR)
-            modules_dir = Path(_get_field(form, "modules_dir") or MODULES_DIR)
+            import_dir = _resolve_project_path(_get_field(form, "import_dir") or IMPORT_DIR)
+            modules_dir = _resolve_project_path(_get_field(form, "modules_dir") or MODULES_DIR)
             files, skipped = find_import_files(import_dir)
             done_dir = import_dir / "done"
             if not files:
@@ -258,10 +264,11 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
 
         if action == "compose-course":
             manifest = _get_field(form, "manifest")
-            modules_dir = Path(_get_field(form, "modules_dir") or (BASE_DIR / "Modules"))
+            modules_dir = _resolve_project_path(_get_field(form, "modules_dir") or (BASE_DIR / "Modules"))
             if not manifest:
-              return False, "Compose failed", "Please provide a manifest."
-            course = load_course(manifest, modules_dir)
+                return False, "Compose failed", "Please provide a manifest."
+            manifest_path = _resolve_project_path(manifest)
+            course = load_course(manifest_path, modules_dir)
             lines = [f"Course: {course.title}"]
             for idx, module in enumerate(course.modules, start=1):
                 lines.append(f"{idx}. {module}")
@@ -274,7 +281,8 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             prepare_only = _bool_field(form, "prepare_only")
             if not manifest:
                 return False, "Build failed", "Please provide a manifest."
-            output = build_course(manifest, renderer=renderer, marp=marp, prepare_only=prepare_only)
+            manifest_path = _resolve_project_path(manifest)
+            output = build_course(manifest_path, renderer=renderer, marp=marp, prepare_only=prepare_only)
             if prepare_only:
                 return True, "Preparation completed", f"Created file: {output}"
             return True, "PDF generated", f"Created file: {output}"
