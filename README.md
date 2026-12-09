@@ -76,6 +76,8 @@ Start it locally:
 
 ```sh
 python Scripts/ui_server.py
+# or choose another port if 8000 is in use
+python Scripts/ui_server.py --port 8001
 ```
 
 Then open `http://127.0.0.1:8000`.

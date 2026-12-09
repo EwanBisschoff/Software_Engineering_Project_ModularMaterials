@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY Scripts/ ./Scripts/
 COPY Modules/ ./Modules/
 COPY Courses/ ./Courses/
+COPY Theme/ ./Theme/
 
 ENTRYPOINT ["python3", "Scripts/compose_course.py"]
 CMD ["Courses/example-course.yaml"]
