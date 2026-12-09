@@ -453,7 +453,7 @@ def _render_page(result_html: str = "") -> str:
     </section>
 
     {result_html}
-    <p class="footer">Updated: {escape(timestamp)} | Project path: {escape(str(BASE_DIR))}</p>
+    <p class="footer">Updated: {escape(timestamp)}</p>
   </main>
   <script>
     document.getElementById("add-course-module").addEventListener("click", () => {{
