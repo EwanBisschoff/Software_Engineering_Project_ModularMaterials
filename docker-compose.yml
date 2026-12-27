@@ -4,19 +4,21 @@ services:
       context: .
       dockerfile: Dockerfile
     working_dir: /app
+    #
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
-      - "./Scripts:/app/Scripts"
+      - "./Scripts:/app/Scripts:ro"
       - "./Templates:/app/Templates:ro"
-      - "./Modules:/app/Modules"
-      - "./Courses:/app/Courses"
-      - "./Import:/app/Import"
-      - "./Assets:/app/Assets"
-      - "./Theme:/app/Theme"
-      - "./build:/app/build"
-      - "./output:/app/output"
+      - "./Theme:/app/Theme:ro"
+      - modules:/app/Modules
+      - courses:/app/Courses
+      - import:/app/Import
+      - assets:/app/Assets
+      - build:/app/build
+      - output:/app/output
     entrypoint: ["/opt/venv/bin/python", "Scripts/ui_server.py"]
+    command: ["--port", "8000"]
 
   course-composer:
     build:
@@ -46,14 +48,14 @@ services:
 
   # Module Generator for create_module.py:
   module-generator:
-    image: python:3.12-slim
-    working_dir: /app
+    build:
+      context: .
+      dockerfile: Dockerfile.courses
     volumes:
       - "./Scripts:/app/Scripts:ro"
       - "./Templates:/app/Templates:ro"
-      - "./Modules:/app/Modules"
-    entrypoint: ["python3"]
-    command: ["Scripts/create_module.py"]
+      - modules:/app/Modules
+    entrypoint: ["python3", "Scripts/create_module.py"]
     stdin_open: true
     tty: true
 
@@ -64,7 +66,21 @@ services:
       dockerfile: Dockerfile.courses
     entrypoint: ["python3", "Scripts/import_module.py"]
     volumes:
-      - "./Modules:/app/Modules"
-      - "./Import:/app/Import"
+     - modules:/app/Modules
+      - import:/app/Import
     stdin_open: true
     tty: true
+
+volumes:
+  modules:
+    name: modularmaterials-modules
+  courses:
+    name: modularmaterials-courses
+  import:
+    name: modularmaterials-import
+  assets:
+    name: modularmaterials-assets
+  build:
+    name: modularmaterials-build
+  output:
+    name: modularmaterials-output

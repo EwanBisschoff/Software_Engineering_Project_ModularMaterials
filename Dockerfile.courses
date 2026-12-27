@@ -8,5 +8,11 @@ COPY Modules/ ./Modules/
 COPY Courses/ ./Courses/
 COPY Theme/ ./Theme/
 
+# Same user id (1000) as the 'node' user in the main Dockerfile, so that all
+# containers can read and write the shared volumes.
+RUN mkdir -p /app/Import /app/Assets \
+ && chown -R 1000:1000 /app
+USER 1000:1000
+
 ENTRYPOINT ["python3", "Scripts/compose_course.py"]
 CMD ["Courses/example-course.yaml"]
