@@ -18,7 +18,7 @@ FENCE = re.compile(r"^(---|\.\.\.)\s*$") # line that is only "---" or "...": end
 class MissingMetadataError(ValueError):
     """A required metadata field (author, tags) is missing."""
 
-    def __init__(self, field): #self = always first paramater of a.md class, start method
+    def __init__(self, field): #self = always first paramater of a class, start method
         super().__init__(f"Metadata field '{field}' is missing: please provide it.") #super for parent (value error)
         self.field = field
 
@@ -39,22 +39,26 @@ def first_heading(lines):
             return line[2:].strip()
     return None
 
-def import_module(source_path, author=None, version="1.0", tags=None, modules_dir=MODULES_DIR):
-    """import markdown file as a.md module"""
-    source = Path(source_path)
-    if not source.exists():
-        raise FileNotFoundError(f"{source_path} does not exist")
-    if not source.is_file():
-        raise ValueError(f"{source_path} is not a.md file")
-    if source.suffix.lower() != ".md":
-        raise ValueError(f"{source_path} is not a.md markdown file. Only markdown files may be imported")
+def _check_markdown_name(name):
+    """Only markdown (.md) files may be imported."""
+    if Path(name).suffix.lower() != ".md":
+        raise ValueError(f"{name} is not a markdown file. Only markdown files (.md) may be imported")
+
+
+def import_text(name, data, author=None, version="1.0", tags=None, modules_dir=MODULES_DIR):
+    """import a markdown document, given as file name and raw bytes, as a module
+
+    Used by the web upload (the browser sends bytes, no file path) and by
+    import_module() below. Nothing is written to disk except the new module.
+    """
+    _check_markdown_name(name)
     try:
-        text = source.read_bytes().decode("utf-8")
+        text = data.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ValueError(f"The file is not valid UTF-8 text: {source}") from error
+        raise ValueError(f"The file is not valid UTF-8 text: {name}") from error
     text = text.removeprefix("\ufeff")  # drop an invisible byte order mark
     if not text.strip():
-        raise ValueError(f"The file is empty: {source}")
+        raise ValueError(f"The file is empty: {name}")
     newline = "\r\n" if "\r\n" in text else "\n"
     front_lines, body_lines = split_front_matter(text)
 
@@ -72,7 +76,7 @@ def import_module(source_path, author=None, version="1.0", tags=None, modules_di
             raise ValueError(f"Front matter field '{key}' is empty. Fill it in or remove it.")
 
     #fill missing fields
-    title = first_heading(body_lines) or source.stem.replace("-", " ").replace("_", " ").title()
+    title = first_heading(body_lines) or Path(name).stem.replace("-", " ").replace("_", " ").title()
     tag_list = [t.strip() for t in (tags or []) if t and t.strip()]
     candidates = {
         "marp": True,
@@ -107,6 +111,18 @@ def import_module(source_path, author=None, version="1.0", tags=None, modules_di
         raise FileExistsError(f"Module already exists: {target}") from None
     return target
 
+
+def import_module(source_path, author=None, version="1.0", tags=None, modules_dir=MODULES_DIR):
+    """import a markdown file from disk as a module"""
+    source = Path(source_path)
+    if not source.exists():
+        raise FileNotFoundError(f"{source_path} does not exist")
+    if not source.is_file():
+        raise ValueError(f"{source_path} is not a file")
+    _check_markdown_name(source.name)  # check before reading the file
+    return import_text(source.name, source.read_bytes(), author, version, tags, modules_dir)
+
+
 def find_import_files(import_dir=IMPORT_DIR):
     """Return (markdown_files, skipped_files) directly inside import_dir."""
     import_dir = Path(import_dir)
@@ -136,7 +152,7 @@ def move_to_done(path, done_dir):
     return target
 
 def ask_on_console(field):
-    """Ask the user for a.md missing field; returns None if nobody can answer."""
+    """Ask the user for a missing field; returns None if nobody can answer."""
     label = "Author" if field == "author" else "Tags (comma-separated)"
     try:
         return input(f"{label}: ")
@@ -145,7 +161,7 @@ def ask_on_console(field):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Import markdown file as a.md whole module"
+        description="Import markdown file as a whole module"
     )
     parser.add_argument("source", nargs="*", type=Path, help="Path to the .md file") #nargs for 0,1, n files
     parser.add_argument("--author", help="Author (needed if the file has none)")
@@ -200,11 +216,9 @@ def main(argv=None):
             break
 
     for path in skipped:
-        print(f"{'SKIPPED':8} {path.name}  ->  not a.md .md file")
+        print(f"{'SKIPPED':8} {path.name}  ->  not a .md file")
     print(f"\n{len(files) - failed} imported, {failed} failed.")
     return 1 if failed else 0
 
 if __name__ == "__main__":
     sys.exit(main()) #to see exit code when errors occur, 1 if anything failed
-
-

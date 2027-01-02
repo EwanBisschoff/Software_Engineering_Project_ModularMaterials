@@ -7,13 +7,17 @@ from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, quote, unquote # for special chars in web paths
+from email.parser import BytesParser #email because of multipart/form-data parsing, reads bytes
+from email.policy import HTTP # see above, reads web text
+import os #for os.sep -> platform independent path separator
+import re #replace invalid characters in filename
 
 from build_course import build_course
 from compose_course import load_course
 from create_module import create_module
 from create_course import create_course
-from import_module import (
+from import_module import ( #change later
     IMPORT_DIR,
     MODULES_DIR,
     find_import_files,
@@ -21,16 +25,29 @@ from import_module import (
     move_to_done,
 )
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8001
-
+ 
+# Folders used by upload and download. Tests replace these paths.
+MODULES_PATH = BASE_DIR / "Modules"
+OUTPUT_PATH = BASE_DIR / "output"
+ 
+# Size limits for uploads (whole request and single file)
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_FILE_BYTES = 5 * 1024 * 1024
+ 
+# What can be downloaded: kind -> (file ending, content type)
+DOWNLOADS = {
+    "output": (".pdf", "application/pdf"),
+    "modules": (".md", "text/markdown; charset=utf-8"),
+}
+ 
 # or choose another port if 8001 is in use
 # 8000 is in use with docker UI
 # python Scripts/ui_server.py --port 8002
-
-
+ 
+ 
 STYLE = """
 :root {
   color-scheme: light;
@@ -166,32 +183,42 @@ pre {
   margin: 0;
   color: var(--muted);
 }
+.dropzone {
+  border: 2px dashed #9db4d3;
+  border-radius: 12px;
+  padding: 22px 14px;
+  background: #f4f8fe;
+  text-align: center;
+}
+.dropzone.over { background: var(--accent-soft); border-color: var(--accent); }
+.dropzone input { width: 100%; }
+.dl { font-size: 13px; margin-left: 6px; color: var(--accent); }
 """
-
-
+ 
+ 
 def _list_files(folder: Path, pattern: str) -> list[str]:
     if not folder.exists():
         return []
     return sorted(path.name for path in folder.glob(pattern) if path.is_file())
-
-
+ 
+ 
 def _get_field(form: dict[str, list[str]], name: str, default: str = "") -> str:
     return (form.get(name, [default])[0] or default).strip()
-
-
+ 
+ 
 def _bool_field(form: dict[str, list[str]], name: str) -> bool:
     return _get_field(form, name).lower() in {"1", "on", "true", "yes"}
-
-
+ 
+ 
 def _as_tags(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
-
-
+ 
+ 
 def _resolve_project_path(path: str | Path) -> Path:
   raw = Path(path)
   return raw if raw.is_absolute() else BASE_DIR / raw
-
-
+ 
+ 
 def _render_result(ok: bool, title: str, details: str) -> str:
     css = "ok" if ok else "err"
     return (
@@ -200,8 +227,90 @@ def _render_result(ok: bool, title: str, details: str) -> str:
         f"<pre>{escape(details)}</pre>"
         "</section>"
     )
-
-
+ 
+ 
+def _safe_upload_name(raw: str | None) -> str:
+    """Return a safe file name for an uploaded file or raise ValueError.
+ 
+    Browsers send a name we do not control. Only the last part is used (no
+    folders), characters that Windows does not allow are replaced, and only
+    .md files are accepted.
+    """
+    name = (raw or "").replace("\\", "/").split("/")[-1].strip()
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name)
+    if not name or name.startswith(".") or len(name) > 150:
+        raise ValueError("invalid file name")
+    if not name.lower().endswith(".md"):
+        raise ValueError("not a Markdown (.md) file")
+    return name
+ 
+ 
+def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, list[str]], list[tuple[str, bytes]]]:
+    """Split a multipart/form-data request into text fields and uploaded files."""
+    header = b"Content-Type: " + content_type.encode("latin-1", errors="replace") + b"\r\nMIME-Version: 1.0\r\n\r\n"
+    message = BytesParser(policy=HTTP).parsebytes(header + body)
+    if not message.is_multipart():
+        raise ValueError("The request is not a valid form upload.")
+    fields: dict[str, list[str]] = {}
+    files: list[tuple[str, bytes]] = []
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if not name:
+            continue
+        payload = part.get_payload(decode=True) or b""
+        filename = part.get_filename()
+        if filename is not None:
+            if filename or payload:  # an empty file input sends an empty part
+                files.append((filename, payload))
+        else:
+            fields.setdefault(name, []).append(payload.decode("utf-8", errors="replace"))
+    return fields, files
+ 
+ 
+def _upload_modules(form: dict[str, list[str]], files: list[tuple[str, bytes]],
+                    modules_dir: Path) -> tuple[bool, str, str]:
+    """Import uploaded Markdown files as modules. One bad file never stops the others."""
+    if not files:
+        return False, "Upload failed", "Please choose at least one Markdown (.md) file."
+    author = _get_field(form, "author") or None
+    version = _get_field(form, "version", "1.0") or "1.0"
+    tags = _as_tags(_get_field(form, "tags"))
+    lines: list[str] = []
+    imported = failed = 0
+    for raw_name, data in files:
+        label = (raw_name or "").replace("\\", "/").split("/")[-1] or "(no name)"
+        try:
+            name = _safe_upload_name(raw_name)
+            label = name
+            if len(data) > MAX_FILE_BYTES:
+                raise ValueError(f"file is larger than {MAX_FILE_BYTES // (1024 * 1024)} MB")
+            target = import_text(name, data, author, version, tags, modules_dir)
+            imported += 1
+            lines.append(f"OK      {label} -> {target.name}")
+        except Exception as error:  # noqa: BLE001
+            failed += 1
+            message = str(error).replace(f"{modules_dir}{os.sep}", "")
+            if isinstance(error, MissingMetadataError):
+                message += f" Fill in the {error.field} field and upload again."
+            lines.append(f"FAILED  {label} -> {message}")
+    lines.append(f"\n{imported} imported, {failed} failed")
+    return failed == 0, "Upload completed", "\n".join(lines)
+ 
+ 
+def _download_path(kind: str, name: str) -> Path | None:
+    """Return the file for a download link, or None. Only plain file names are allowed."""
+    if kind not in DOWNLOADS:
+        return None
+    suffix, _ = DOWNLOADS[kind]
+    folder = {"output": OUTPUT_PATH, "modules": MODULES_PATH}[kind]
+    if not name or name != Path(name).name or "\\" in name or name.startswith("."):
+        return None
+    if not name.lower().endswith(suffix):
+        return None
+    path = folder / name
+    return path if path.is_file() else None
+ 
+ 
 def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
     try:
         if action == "create-course":
@@ -212,7 +321,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
                 filename=_get_field(form, "filename") or None,
             )
             return True, "Course created", f"{output_file}\nUse this manifest in Validate Manifest or Build PDF."
-
+ 
         if action == "create-module":
             title = _get_field(form, "title")
             author = _get_field(form, "author")
@@ -220,7 +329,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             tags = _as_tags(_get_field(form, "tags"))
             output_file = create_module(title, author, version, tags)
             return True, "Module created", str(output_file)
-
+ 
         if action == "import-module":
             source = _get_field(form, "source")
             author = _get_field(form, "author") or None
@@ -232,7 +341,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             source_path = _resolve_project_path(source)
             target = import_module(source_path, author, version, tags, modules_dir)
             return True, "File imported", str(target)
-
+ 
         if action == "import-all":
             import_dir = _resolve_project_path(_get_field(form, "import_dir") or IMPORT_DIR)
             modules_dir = _resolve_project_path(_get_field(form, "modules_dir") or MODULES_DIR)
@@ -240,7 +349,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             done_dir = import_dir / "done"
             if not files:
               return True, "No files", f"No Markdown files found in {import_dir}."
-
+ 
             author = _get_field(form, "author") or None
             version = _get_field(form, "version", "1.0") or "1.0"
             tags = _as_tags(_get_field(form, "tags"))
@@ -261,7 +370,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             status = failed == 0
             lines.append(f"\n{imported} imported, {failed} failed")
             return status, "Import run completed", "\n".join(lines)
-
+ 
         if action == "compose-course":
             manifest = _get_field(form, "manifest")
             modules_dir = _resolve_project_path(_get_field(form, "modules_dir") or (BASE_DIR / "Modules"))
@@ -273,7 +382,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             for idx, module in enumerate(course.modules, start=1):
                 lines.append(f"{idx}. {module}")
             return True, "Manifest validated", "\n".join(lines)
-
+ 
         if action == "build-course":
             manifest = _get_field(form, "manifest")
             renderer = _get_field(form, "renderer", "docker")
@@ -286,16 +395,17 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
             if prepare_only:
                 return True, "Preparation completed", f"Created file: {output}"
             return True, "PDF generated", f"Created file: {output}"
-
+ 
         return False, "Unknown action", action
     except Exception as error:  # noqa: BLE001
         return False, "Error", str(error)
-
-
+ 
+ 
 def _render_page(result_html: str = "") -> str:
     manifests = _list_files(BASE_DIR / "Courses", "*.y*ml")
     imports = _list_files(BASE_DIR / "Import", "*.md")
-    modules = _list_files(BASE_DIR / "Modules", "*.md")
+    modules = _list_files(MODULES_PATH, "*.md")
+    pdfs = _list_files(OUTPUT_PATH, "*.pdf")
     theme_options = '<option value="fhtw">FHTW (default)</option>' + "".join(
         f'<option value="../Theme/{escape(name)}">{escape(name)}</option>'
         for name in _list_files(BASE_DIR / "Theme", "*.css") if name != "your.css"
@@ -309,17 +419,25 @@ def _render_page(result_html: str = "") -> str:
     )
     if modules:
         modules_html = "<ul class=\"module-list\">" + "".join(
-            f"<li>{escape(name)}</li>" for name in modules
+            f'<li>{escape(name)} <a class="dl" href="/download/modules/{quote(name)}">download</a></li>'
+            for name in modules
         ) + "</ul>"
     else:
         modules_html = "<p class=\"module-list-empty\">No modules found.</p>"
+    if pdfs:
+        pdfs_html = "<ul class=\"module-list\">" + "".join(
+            f'<li>{escape(name)} <a class="dl" href="/download/output/{quote(name)}">download</a></li>'
+            for name in pdfs
+        ) + "</ul>"
+    else:
+        pdfs_html = "<p class=\"module-list-empty\">No PDFs yet. Use Build PDF first.</p>"
     if manifests:
         courses_html = "<ul class=\"module-list\">" + "".join(
             f"<li>{escape(name)}</li>" for name in manifests
         ) + "</ul>"
     else:
         courses_html = "<p class=\"module-list-empty\">No courses found.</p>"
-
+ 
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -332,21 +450,22 @@ def _render_page(result_html: str = "") -> str:
   <main>
     <h1>ModularMaterials Script UI</h1>
     <p class="subtitle">Simple interface for create_module, create_course, import_module, compose_course, and build_course.</p>
-
+ 
     <datalist id="manifests">{manifest_options}</datalist>
     <datalist id="imports">{import_options}</datalist>
-
+ 
     <section class="layout">
       <aside class="card action-menu">
         <h2>Actions</h2>
         <button class="action-btn active" type="button" data-action-target="create-module">Create Module</button>
+        <button class="action-btn" type="button" data-action-target="upload">Upload Files</button>
         <button class="action-btn" type="button" data-action-target="import-module">Import Single File</button>
         <button class="action-btn" type="button" data-action-target="import-all">Process Import Folder</button>
         <button class="action-btn" type="button" data-action-target="create-course">Create Course</button>
         <button class="action-btn" type="button" data-action-target="compose-course">Validate Manifest</button>
         <button class="action-btn" type="button" data-action-target="build-course">Build PDF</button>
       </aside>
-
+ 
       <section class="form-panel">
         <article class="card action-card active" data-action-card="create-module">
           <h2>Create Module</h2>
@@ -361,7 +480,24 @@ def _render_page(result_html: str = "") -> str:
             <p class="help">Creates a new file in Modules/ from the template.</p>
           </form>
         </article>
-
+ 
+        <article class="card action-card" data-action-card="upload">
+          <h2>Upload Markdown Files</h2>
+          <form method="post" action="/upload" enctype="multipart/form-data">
+            <div class="dropzone" id="dropzone">
+              <p>Drag .md files here or click to choose them</p>
+              <input type="file" name="files" accept=".md,text/markdown" multiple required>
+            </div>
+            <label>Author (if the file has none)<input name="author"></label>
+            <div class="inline">
+              <label>Version<input name="version" value="1.0"></label>
+              <label>Tags (CSV, if missing)<input name="tags" placeholder="java, oop"></label>
+            </div>
+            <button type="submit">Upload and Import</button>
+            <p class="help">Each file becomes a module. Your text is never changed, missing metadata is added, and existing modules are never overwritten. No folder on your computer is needed.</p>
+          </form>
+        </article>
+ 
         <article class="card action-card" data-action-card="import-module">
           <h2>Import Single File</h2>
           <form method="post" action="/run/import-module">
@@ -375,7 +511,7 @@ def _render_page(result_html: str = "") -> str:
             <button type="submit">Import File</button>
           </form>
         </article>
-
+ 
         <article class="card action-card" data-action-card="import-all">
           <h2>Process Import Folder</h2>
           <form method="post" action="/run/import-all">
@@ -390,7 +526,7 @@ def _render_page(result_html: str = "") -> str:
             <p class="help">Imported files are moved to Import/done.</p>
           </form>
         </article>
-
+ 
         <article class="card action-card" data-action-card="create-course">
           <h2>Create Course</h2>
           <form method="post" action="/run/create-course">
@@ -407,7 +543,7 @@ def _render_page(result_html: str = "") -> str:
             <button type="submit">Create Course</button>
           </form>
         </article>
-
+ 
         <article class="card action-card" data-action-card="compose-course">
           <h2>Validate Manifest</h2>
           <form method="post" action="/run/compose-course">
@@ -416,7 +552,7 @@ def _render_page(result_html: str = "") -> str:
             <button class="secondary" type="submit">Validate Order</button>
           </form>
         </article>
-
+ 
         <article class="card action-card" data-action-card="build-course">
           <h2>Build PDF</h2>
           <form method="post" action="/run/build-course">
@@ -432,18 +568,24 @@ def _render_page(result_html: str = "") -> str:
             </div>
             <label class="checkbox"><input name="prepare_only" type="checkbox" value="on">Prepare only (no PDF)</label>
             <button type="submit">Start Build</button>
-            <p class="help">Creates output/*.pdf or build files in prepare-only mode.</p>
+            <p class="help">Creates a PDF. Download it from "Generated PDFs" on the right. In prepare-only mode only build files are created.</p>
           </form>
         </article>
       </section>
-
+ 
       <aside class="sidebar">
         <article class="card">
           <h2>Available Modules</h2>
           <p class="help">Found in Modules/: {len(modules)}</p>
           {modules_html}
         </article>
-
+ 
+        <article class="card">
+          <h2>Generated PDFs</h2>
+          <p class="help">Found in output/: {len(pdfs)}</p>
+          {pdfs_html}
+        </article>
+ 
         <article class="card">
           <h2>Available Courses</h2>
           <p class="help">Found in Courses/: {len(manifests)}</p>
@@ -451,7 +593,7 @@ def _render_page(result_html: str = "") -> str:
         </article>
       </aside>
     </section>
-
+ 
     {result_html}
     <p class="footer">Updated: {escape(timestamp)}</p>
   </main>
@@ -481,7 +623,7 @@ def _render_page(result_html: str = "") -> str:
     }});
     const buttons = Array.from(document.querySelectorAll(".action-btn"));
     const cards = Array.from(document.querySelectorAll(".action-card"));
-
+ 
     function activate(target) {{
       buttons.forEach((button) => {{
         button.classList.toggle("active", button.dataset.actionTarget === target);
@@ -490,26 +632,35 @@ def _render_page(result_html: str = "") -> str:
         card.classList.toggle("active", card.dataset.actionCard === target);
       }});
     }}
-
+ 
     buttons.forEach((button) => {{
       button.addEventListener("click", () => activate(button.dataset.actionTarget));
     }});
+ 
+    const dropzone = document.getElementById("dropzone");
+    ["dragenter", "dragover"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.add("over")));
+    ["dragleave", "drop"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.remove("over")));
   </script>
 </body>
 </html>
 """
-
-
+ 
+ 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         parsed = urlparse(self.path)
-        if parsed.path != "/":
+        if parsed.path == "/":
+            self._send_html(_render_page())
+        elif parsed.path.startswith("/download/"):
+            self._handle_download(parsed.path.removeprefix("/download/"))
+        else:
             self.send_error(404, "Not found")
-            return
-        self._send_html(_render_page())
-
+ 
     def do_POST(self):  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path == "/upload":
+            self._handle_upload()
+            return
         if not parsed.path.startswith("/run/"):
             self.send_error(404, "Not found")
             return
@@ -520,25 +671,64 @@ class Handler(BaseHTTPRequestHandler):
         ok, title, details = _execute(action, form)
         result_html = _render_result(ok, title, details)
         self._send_html(_render_page(result_html))
-
-    def _send_html(self, html: str):
-        payload = html.encode("utf-8")
+ 
+    def _handle_upload(self):
+        content_type = self.headers.get("Content-Type", "")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if not content_type.startswith("multipart/form-data") or length <= 0:
+            self._send_html(_render_page(_render_result(False, "Upload failed", "Please use the upload form.")), 400)
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self.close_connection = True  # the body is not read
+            limit = MAX_UPLOAD_BYTES // (1024 * 1024)
+            self._send_html(_render_page(_render_result(False, "Upload failed", f"The upload is larger than {limit} MB.")), 413)
+            return
+        try:
+            fields, files = _parse_multipart(content_type, self.rfile.read(length))
+            ok, title, details = _upload_modules(fields, files, MODULES_PATH)
+        except Exception as error:  # noqa: BLE001
+            ok, title, details = False, "Upload failed", str(error)
+        self._send_html(_render_page(_render_result(ok, title, details)))
+ 
+    def _handle_download(self, rest: str):
+        kind, _, name = rest.partition("/")
+        path = _download_path(kind, unquote(name))
+        if path is None:
+            self.send_error(404, "File not found")
+            return
+        self._send_bytes(path.read_bytes(), DOWNLOADS[kind][1], path.name)
+ 
+    def _send_bytes(self, payload: bytes, content_type: str, filename: str):
+        fallback = filename.encode("ascii", errors="replace").decode("ascii").replace('"', "_")
         self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Disposition", f"attachment; filename=\"{fallback}\"; filename*=UTF-8\'\'{quote(filename)}")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(payload)
+ 
+    def _send_html(self, html: str, status: int = 200):
+        payload = html.encode("utf-8")
+        self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
-
+ 
     def log_message(self, fmt: str, *args):
         return
-
-
+ 
+ 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=DEFAULT_HOST, help="Host address to bind")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP port to bind")
     args = parser.parse_args()
-
+ 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"UI running on http://{args.host}:{args.port}")
     try:
@@ -547,7 +737,8 @@ def main():
         pass
     finally:
         server.server_close()
-
-
+ 
+ 
 if __name__ == "__main__":
     main()
+ 
