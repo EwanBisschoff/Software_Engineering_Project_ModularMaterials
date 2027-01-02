@@ -16,15 +16,18 @@ else:
 COURSES_DIR = BASE_DIR / "Courses"
 
 
-def create_course(title, modules, theme="fhtw", *, courses_dir=None, modules_dir=None, filename=None):
-    """Validate before writing; never overwrite an existing course."""
+def create_course(title, modules, theme="fhtw", *, courses_dir=None, modules_dir=None, filename=None, update=False):
+    """Validate before writing. Only update=True replaces a course, and it must already exist."""
     courses_dir = Path(courses_dir if courses_dir is not None else COURSES_DIR).resolve()
     modules_dir = Path(modules_dir if modules_dir is not None else MODULES_DIR).resolve()
     if not isinstance(title, str) or not title.strip():
         raise ValueError("The course title must be a non-empty string.")
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "course"
     filename = filename if filename is not None else slug + ".yaml"
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*\.ya?ml", filename):
+    if update:
+        if Path(filename).name != filename or not re.search(r"\.ya?ml$", filename) or not (courses_dir / filename).is_file():
+            raise ValueError(f"Course does not exist: {filename}")
+    elif not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*\.ya?ml", filename):
         raise ValueError("Filename must be a lowercase YAML filename, e.g. my-course.yaml.")
     target = courses_dir / filename
     if not isinstance(modules, (list, tuple)) or not modules:
@@ -39,9 +42,15 @@ def create_course(title, modules, theme="fhtw", *, courses_dir=None, modules_dir
         references.append({"path": Path(os.path.relpath(path, courses_dir)).as_posix()})
     data = {"title": title.strip(), "theme": theme, "modules": references}
     parse_course(data, target, modules_dir)
+    if not update and target.exists():
+        raise FileExistsError(f"A course named {filename} already exists. Choose another filename or edit that course.")
     courses_dir.mkdir(parents=True, exist_ok=True)
-    with target.open("x", encoding="utf-8") as handle:
+    # An update is written to a second file first, so a failed write cannot damage the course.
+    written = target.with_name(target.name + ".tmp") if update else target
+    with written.open("w" if update else "x", encoding="utf-8") as handle:
         yaml.safe_dump(data, handle, allow_unicode=True, sort_keys=False)
+    if update:
+        written.replace(target)
     return target
 
 

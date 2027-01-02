@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from datetime import datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +15,7 @@ import json
 import os #for os.sep -> platform independent path separator
 import re #replace invalid characters in filename
 
-from build_course import build_course
+from build_course import build_course, load_manifest
 from compose_course import load_course
 from create_module import create_module
 from create_course import create_course
@@ -35,6 +36,7 @@ DEFAULT_PORT = 8001
  
 # Folders used by upload and download. Tests replace these paths.
 MODULES_PATH = BASE_DIR / "Modules"
+COURSES_PATH = BASE_DIR / "Courses"
 OUTPUT_PATH = BASE_DIR / "output"
  
 # Size limits for uploads (whole request and single file)
@@ -220,6 +222,30 @@ pre {
   background: var(--accent-soft);
   color: #004a8a;
 }
+.catalog-item[draggable="true"], .course-item { cursor: grab; }
+.small-btn { width: auto; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.catalog-item .small-btn { float: right; margin-left: 8px; }
+.builder .catalog-list { max-height: 300px; }
+.builder h3 { margin: 14px 0 8px; font-size: 16px; }
+.course-order {
+  margin: 0;
+  padding: 8px 8px 8px 34px;
+  min-height: 72px;
+  border: 2px dashed #9db4d3;
+  border-radius: 8px;
+  background: #f4f8fe;
+}
+.course-item {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.course-item.dragging { opacity: 0.5; }
+.course-item .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.course-item .name { flex: 1 1 140px; overflow-wrap: anywhere; }
+.course-item .name small { display: block; color: var(--muted); }
 """
 
 # Plain string, not part of the page f-string, so braces need no doubling.
@@ -254,6 +280,135 @@ document.querySelectorAll(".catalog").forEach((catalog) => {
 """
  
  
+COURSE_SCRIPT = """
+(() => {
+  const builder = document.querySelector(".builder");
+  const list = builder.querySelector(".course-order");
+  const form = list.closest("form");
+  const status = builder.querySelector(".course-status");
+  const entries = Array.from(builder.querySelectorAll(".catalog-item"));
+  let dragged = null;  // the course entry being moved or added
+  let origin = null;   // where it was before, to undo a cancelled drag
+  let dropped = false;
+
+  function report(text) {
+    const count = list.children.length;
+    status.textContent = `${text} ${count ? `${count} in this course.` : "No modules in this course yet."}`.trim();
+  }
+  function button(text, label, action) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.className = "secondary small-btn";
+    element.textContent = text;
+    element.setAttribute("aria-label", label);
+    element.addEventListener("click", action);
+    return element;
+  }
+  function startDrag(event, item) {
+    dragged = item;
+    origin = item.parentNode ? { next: item.nextElementSibling } : null;
+    dropped = false;
+    event.dataTransfer.effectAllowed = "copyMove";
+    event.dataTransfer.setData("text/plain", item.dataset.title);  // Firefox needs data to drag
+    item.classList.add("dragging");
+  }
+  function endDrag() {
+    if (!dragged) return;
+    dragged.classList.remove("dragging");
+    if (dropped) {
+      report(`${dragged.dataset.title} is now number ${Array.from(list.children).indexOf(dragged) + 1}.`);
+    } else if (origin) {
+      list.insertBefore(dragged, origin.next);
+    } else {
+      dragged.remove();
+    }
+    dragged = null;
+  }
+  function createItem(file) {
+    const entry = entries.find((element) => element.dataset.file === file);
+    const title = entry ? entry.dataset.title : file;
+    const item = document.createElement("li");
+    item.className = "course-item";
+    item.draggable = true;
+    item.dataset.title = title;
+    const field = document.createElement("input");
+    field.type = "hidden";
+    field.name = "modules";
+    field.value = file;
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = title;
+    const small = document.createElement("small");
+    small.textContent = file;
+    name.append(small);
+    const move = (step) => (event) => {
+      const other = step < 0 ? item.previousElementSibling : item.nextElementSibling;
+      if (!other) return;
+      if (step < 0) other.before(item); else other.after(item);
+      event.currentTarget.focus();
+      report(`${title} is now number ${Array.from(list.children).indexOf(item) + 1}.`);
+    };
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(field, name,
+      button("Up", `Move ${title} up`, move(-1)),
+      button("Down", `Move ${title} down`, move(1)),
+      button("Remove", `Remove ${title}`, () => {
+        item.remove();
+        report(`${title} removed.`);
+        status.focus();
+      }));
+    item.append(row);
+    item.addEventListener("dragstart", (event) => startDrag(event, item));
+    item.addEventListener("dragend", endDrag);
+    return item;
+  }
+
+  entries.forEach((entry) => {
+    entry.addEventListener("dragstart", (event) => startDrag(event, createItem(entry.dataset.file)));
+    entry.addEventListener("dragend", endDrag);
+    entry.querySelector(".add-module").addEventListener("click", () => {
+      list.append(createItem(entry.dataset.file));
+      report(`${entry.dataset.title} added.`);
+    });
+  });
+  list.addEventListener("dragover", (event) => {
+    if (!dragged) return;
+    event.preventDefault();
+    const next = Array.from(list.children).find((item) => {
+      const box = item.getBoundingClientRect();
+      return item !== dragged && event.clientY < box.top + box.height / 2;
+    });
+    list.insertBefore(dragged, next || null);
+  });
+  list.addEventListener("drop", (event) => {
+    if (!dragged) return;
+    event.preventDefault();
+    dropped = true;
+  });
+  form.addEventListener("submit", (event) => {
+    if (list.children.length) return;
+    event.preventDefault();
+    status.textContent = "Add at least one module before saving.";
+    status.focus();
+  });
+  JSON.parse(list.dataset.modules).forEach((file) => list.append(createItem(file)));
+  report("");
+})();
+"""
+
+
+@dataclass(frozen=True)
+class CourseDraft:
+    """Content of the course form: an opened course, or input that could not be saved."""
+
+    title: str
+    theme: str
+    modules: list[str]
+    filename: str
+    editing: bool
+
+
 def _list_files(folder: Path, pattern: str) -> list[str]:
     if not folder.exists():
         return []
@@ -280,7 +435,7 @@ def _resolve_project_path(path: str | Path) -> Path:
 def _render_result(ok: bool, title: str, details: str) -> str:
     css = "ok" if ok else "err"
     return (
-        f'<section class="result {css}">'
+        f'<section class="result {css}" role="status">'
         f"<h3>{escape(title)}</h3>"
         f"<pre>{escape(details)}</pre>"
         "</section>"
@@ -369,17 +524,48 @@ def _download_path(kind: str, name: str) -> Path | None:
     return path if path.is_file() else None
  
  
+def _module_lines(form: dict[str, list[str]]) -> list[str]:
+    """Module filenames in order, from repeated fields or one filename per line."""
+    return [line.strip() for value in form.get("modules", []) for line in value.splitlines() if line.strip()]
+
+
+def _form_draft(form: dict[str, list[str]], editing: bool) -> CourseDraft:
+    return CourseDraft(_get_field(form, "title"), _get_field(form, "theme", "fhtw"),
+                       _module_lines(form), _get_field(form, "filename"), editing)
+
+
+def _load_draft(filename: str) -> CourseDraft:
+    """Open a course from Courses/ for editing, or raise an error."""
+    if filename not in _list_files(COURSES_PATH, "*.y*ml"):
+        raise ValueError(f"Course does not exist: {filename}")
+    course = load_manifest(COURSES_PATH / filename)
+    for module in course["modules"]:
+        if module.parent != MODULES_PATH.resolve():
+            raise ValueError(f"{filename} uses a module outside Modules/ and can only be edited as a file: {module}")
+    return CourseDraft(course["title"], course["theme"], [module.name for module in course["modules"]], filename, True)
+
+
 def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
     try:
         if action == "create-course":
             output_file = create_course(
                 _get_field(form, "title"),
-                [line.strip() for line in _get_field(form, "modules").splitlines() if line.strip()],
+                _module_lines(form),
                 _get_field(form, "theme", "fhtw"),
                 filename=_get_field(form, "filename") or None,
             )
             return True, "Course created", f"{output_file}\nUse this manifest in Validate Manifest or Build PDF."
  
+        if action == "update-course":
+            output_file = create_course(
+                _get_field(form, "title"),
+                _module_lines(form),
+                _get_field(form, "theme", "fhtw"),
+                filename=_get_field(form, "filename"),
+                update=True,
+            )
+            return True, "Course saved", f"{output_file}\nBuild the PDF again to include the changes."
+
         if action == "create-module":
             title = _get_field(form, "title")
             author = _get_field(form, "author")
@@ -467,14 +653,18 @@ def _filter_options(values: list[str]) -> str:
     return "".join(f'<option value="{escape(key)}">{escape(unique[key])}</option>' for key in sorted(unique))
 
 
-def _render_catalog_item(module: ModuleInfo) -> str:
+def _render_catalog_item(module: ModuleInfo, builder: bool) -> str:
     tags = "".join(f'<span class="tag">{escape(tag)}</span>' for tag in module.tags) or "No tags"
     problem = f'<p class="problem">{escape(module.problem)}</p>' if module.problem else ""
     search = " ".join([module.title, module.author, *module.tags]).lower()
     tag_keys = json.dumps([tag.lower() for tag in module.tags])
+    builder_data = add_button = ""
+    if builder:
+        builder_data = f' draggable="true" data-file="{escape(module.filename)}" data-title="{escape(module.title)}"'
+        add_button = f'<button type="button" class="small-btn add-module" aria-label="Add {escape(module.title)}">Add</button>'
     return (
-        f'<li class="catalog-item" data-search="{escape(search)}"'
-        f' data-author="{escape(module.author.lower())}" data-tags="{escape(tag_keys)}">'
+        f'<li class="catalog-item"{builder_data} data-search="{escape(search)}"'
+        f' data-author="{escape(module.author.lower())}" data-tags="{escape(tag_keys)}">{add_button}'
         f"<strong>{escape(module.title)}</strong>"
         f'<a class="dl" href="/download/modules/{quote(module.filename)}"'
         f' aria-label="Download {escape(module.title)}">download</a>'
@@ -484,8 +674,8 @@ def _render_catalog_item(module: ModuleInfo) -> str:
     )
 
 
-def _render_catalog(modules: list[ModuleInfo]) -> str:
-    """Searchable module list; filtering happens in the browser (CATALOG_SCRIPT)."""
+def _render_catalog(modules: list[ModuleInfo], builder: bool = False) -> str:
+    """Searchable module list, with Add buttons in the course builder; filtering happens in the browser (CATALOG_SCRIPT)."""
     if not modules:
         return '<p class="module-list-empty">No modules yet. Create, upload or import one first.</p>'
     authors = _filter_options([module.author for module in modules if module.author])
@@ -498,19 +688,53 @@ def _render_catalog(modules: list[ModuleInfo]) -> str:
             </div>
             <button type="button" class="secondary catalog-reset">Reset filters</button>
             <p class="help catalog-count" role="status"></p>
-            <ul class="catalog-list">{"".join(map(_render_catalog_item, modules))}</ul>
+            <ul class="catalog-list">{"".join(_render_catalog_item(module, builder) for module in modules)}</ul>
           </div>"""
 
 
-def _render_page(result_html: str = "") -> str:
-    manifests = _list_files(BASE_DIR / "Courses", "*.y*ml")
+def _render_course_form(draft: CourseDraft, modules: list[ModuleInfo]) -> str:
+    themes = {"fhtw": "FHTW (default)"}
+    themes.update((f"../Theme/{name}", name) for name in _list_files(BASE_DIR / "Theme", "*.css") if name != "your.css")
+    themes.setdefault(draft.theme, draft.theme)  # keep a theme from elsewhere when editing
+    theme_options = "".join(
+        f'<option value="{escape(value)}"{" selected" if value == draft.theme else ""}>{escape(label)}</option>'
+        for value, label in themes.items()
+    )
+    filename = escape(draft.filename)
+    if draft.editing:
+        heading, action, submit = f"Edit Course: {filename}", "update-course", "Save Changes"
+        filename_field = f'<input type="hidden" name="filename" value="{filename}">'
+        note = 'Saving replaces the manifest, including any comments in it. <a href="/">Cancel editing</a>'
+    else:
+        heading, action, submit = "Create Course", "create-course", "Create Course"
+        filename_field = (f'<label>Filename (optional)<input name="filename" value="{filename}"'
+                          ' placeholder="my-course.yaml"></label>')
+        note = "Saves a new manifest in Courses/ without copying modules."
+    return f"""<h2>{heading}</h2>
+          <div class="builder">
+            <h3>1. Choose modules</h3>
+            {_render_catalog(modules, builder=True)}
+            <form method="post" action="/run/{action}">
+              <h3>2. Arrange the course</h3>
+              <p class="help">Drag modules into the list, or use Add. Drag entries or use Up and Down to change the order.</p>
+              <ol class="course-order" aria-label="Modules in teaching order" data-modules="{escape(json.dumps(draft.modules))}"></ol>
+              <p class="help course-status" role="status" tabindex="-1"></p>
+              <label>Course title<input name="title" value="{escape(draft.title)}" required></label>
+              {filename_field}
+              <label>Theme<select name="theme">{theme_options}</select></label>
+              <button type="submit">{submit}</button>
+              <p class="help">{note}</p>
+            </form>
+          </div>"""
+
+
+def _render_page(result_html: str = "", draft: CourseDraft | None = None, active: str = "create-module") -> str:
+    catalog = list_modules(MODULES_PATH)
+    course_form = _render_course_form(draft or CourseDraft("", "fhtw", [], "", False), catalog)
+    manifests = _list_files(COURSES_PATH, "*.y*ml")
     imports = _list_files(BASE_DIR / "Import", "*.md")
     modules = _list_files(MODULES_PATH, "*.md")
     pdfs = _list_files(OUTPUT_PATH, "*.pdf")
-    theme_options = '<option value="fhtw">FHTW (default)</option>' + "".join(
-        f'<option value="../Theme/{escape(name)}">{escape(name)}</option>'
-        for name in _list_files(BASE_DIR / "Theme", "*.css") if name != "your.css"
-    )
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     manifest_options = "".join(
         f"<option value=\"Courses/{escape(name)}\"></option>" for name in manifests
@@ -534,7 +758,7 @@ def _render_page(result_html: str = "") -> str:
         pdfs_html = "<p class=\"module-list-empty\">No PDFs yet. Use Build PDF first.</p>"
     if manifests:
         courses_html = "<ul class=\"module-list\">" + "".join(
-            f"<li>{escape(name)}</li>" for name in manifests
+            f'<li>{escape(name)} <a class="dl" href="/?edit={quote(name)}">edit</a></li>' for name in manifests
         ) + "</ul>"
     else:
         courses_html = "<p class=\"module-list-empty\">No courses found.</p>"
@@ -552,6 +776,8 @@ def _render_page(result_html: str = "") -> str:
     <h1>ModularMaterials Script UI</h1>
     <p class="subtitle">Simple interface for create_module, create_course, import_module, compose_course, and build_course.</p>
  
+    {result_html}
+
     <datalist id="manifests">{manifest_options}</datalist>
     <datalist id="imports">{import_options}</datalist>
  
@@ -585,7 +811,7 @@ def _render_page(result_html: str = "") -> str:
  
         <article class="card action-card" data-action-card="search-modules">
           <h2>Search Modules</h2>
-          {_render_catalog(list_modules(MODULES_PATH))}
+          {_render_catalog(catalog)}
         </article>
 
         <article class="card action-card" data-action-card="upload">
@@ -635,20 +861,7 @@ def _render_page(result_html: str = "") -> str:
         </article>
  
         <article class="card action-card" data-action-card="create-course">
-          <h2>Create Course</h2>
-          <form method="post" action="/run/create-course">
-            <label>Course title<input name="title" required></label>
-            <label>Filename (optional)<input name="filename" placeholder="my-course.yaml"></label>
-            <label>Theme<select name="theme">{theme_options}</select></label>
-            <label>Available module<select id="course-module"><option value="">Choose a module</option>{''.join(f'<option value="{escape(name)}">{escape(name)}</option>' for name in modules)}</select></label>
-            <div class="inline">
-              <button type="button" id="add-course-module" class="secondary">Add Module</button>
-              <button type="button" id="remove-course-module" class="secondary">Remove Module</button>
-            </div>
-            <label>Modules in teaching order<textarea id="course-modules" name="modules" rows="6" required placeholder="one-module.md&#10;another-module.md"></textarea></label>
-            <p class="help">One filename per line. Edit the lines to reorder or remove modules. Saves a new manifest in Courses/ without copying modules.</p>
-            <button type="submit">Create Course</button>
-          </form>
+          {course_form}
         </article>
  
         <article class="card action-card" data-action-card="compose-course">
@@ -701,33 +914,9 @@ def _render_page(result_html: str = "") -> str:
       </aside>
     </section>
  
-    {result_html}
     <p class="footer">Updated: {escape(timestamp)}</p>
   </main>
   <script>
-    document.getElementById("add-course-module").addEventListener("click", () => {{
-      const module = document.getElementById("course-module").value;
-      const ordered = document.getElementById("course-modules");
-      if (module) ordered.value = ordered.value.trim() + (ordered.value.trim() ? "\\n" : "") + module;
-    }});
-    document.getElementById("remove-course-module").addEventListener("click", () => {{
-      const module = document.getElementById("course-module").value;
-      const ordered = document.getElementById("course-modules");
-      if (!module) return;
-      let removed = false;
-      const lines = ordered.value
-        .split("\\n")
-        .map((line) => line.trim())
-        .filter((line) => {{
-          if (!line) return false;
-          if (!removed && line === module) {{
-            removed = true;
-            return false;
-          }}
-          return true;
-        }});
-      ordered.value = lines.join("\\n");
-    }});
     const buttons = Array.from(document.querySelectorAll(".action-btn"));
     const cards = Array.from(document.querySelectorAll(".action-card"));
  
@@ -747,7 +936,9 @@ def _render_page(result_html: str = "") -> str:
     const dropzone = document.getElementById("dropzone");
     ["dragenter", "dragover"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.add("over")));
     ["dragleave", "drop"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.remove("over")));
+    activate("{active}");
     {CATALOG_SCRIPT}
+    {COURSE_SCRIPT}
   </script>
 </body>
 </html>
@@ -758,7 +949,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         parsed = urlparse(self.path)
         if parsed.path == "/":
-            self._send_html(_render_page())
+            self._handle_page(parse_qs(parsed.query))
         elif parsed.path.startswith("/download/"):
             self._handle_download(parsed.path.removeprefix("/download/"))
         else:
@@ -778,8 +969,24 @@ class Handler(BaseHTTPRequestHandler):
         form = parse_qs(raw)
         ok, title, details = _execute(action, form)
         result_html = _render_result(ok, title, details)
+        if action in ("create-course", "update-course"):
+            # Keep what was entered when saving failed.
+            draft = None if ok else _form_draft(form, action == "update-course")
+            self._send_html(_render_page(result_html, draft, "create-course"))
+            return
         self._send_html(_render_page(result_html))
- 
+
+    def _handle_page(self, query: dict[str, list[str]]):
+        if "edit" not in query:
+            self._send_html(_render_page())
+            return
+        try:
+            draft = _load_draft(query["edit"][0])
+        except Exception as error:  # noqa: BLE001
+            self._send_html(_render_page(_render_result(False, "Course cannot be edited", str(error))))
+            return
+        self._send_html(_render_page(draft=draft, active="create-course"))
+
     def _handle_upload(self):
         content_type = self.headers.get("Content-Type", "")
         try:
