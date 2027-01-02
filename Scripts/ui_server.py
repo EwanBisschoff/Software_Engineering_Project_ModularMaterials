@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse, quote, unquote # for special chars in web paths
 from email.parser import BytesParser #email because of multipart/form-data parsing, reads bytes
 from email.policy import HTTP # see above, reads web text
+import json
 import os #for os.sep -> platform independent path separator
 import re #replace invalid characters in filename
 
@@ -24,6 +25,7 @@ from import_module import ( #change later
     import_module,
     move_to_done,
 )
+from module_catalog import ModuleInfo, list_modules
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "0.0.0.0"
@@ -193,6 +195,60 @@ pre {
 .dropzone.over { background: var(--accent-soft); border-color: var(--accent); }
 .dropzone input { width: 100%; }
 .dl { font-size: 13px; margin-left: 6px; color: var(--accent); }
+[hidden] { display: none !important; }
+.catalog { display: grid; gap: 8px; }
+.catalog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.catalog-item { padding: 10px 12px; }
+.catalog-item + .catalog-item { border-top: 1px solid var(--line); }
+.catalog-item p { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.catalog-item .problem { color: var(--err); }
+.tag {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: #004a8a;
+}
+"""
+
+# Plain string, not part of the page f-string, so braces need no doubling.
+CATALOG_SCRIPT = """
+document.querySelectorAll(".catalog").forEach((catalog) => {
+  const field = (name) => catalog.querySelector(`[data-filter="${name}"]`);
+  const items = Array.from(catalog.querySelectorAll(".catalog-item"));
+  function apply() {
+    const words = field("text").value.toLowerCase().split(/\\s+/).filter(Boolean);
+    const author = field("author").value;
+    const tag = field("tag").value;
+    let shown = 0;
+    items.forEach((item) => {
+      const match = words.every((word) => item.dataset.search.includes(word))
+        && (!author || item.dataset.author === author)
+        && (!tag || JSON.parse(item.dataset.tags).includes(tag));
+      item.hidden = !match;
+      if (match) shown += 1;
+    });
+    catalog.querySelector(".catalog-count").textContent = shown
+      ? `${shown} of ${items.length} modules`
+      : "No module matches. Try another word or reset the filters.";
+  }
+  ["text", "author", "tag"].forEach((name) => field(name).addEventListener("input", apply));
+  catalog.querySelector(".catalog-reset").addEventListener("click", () => {
+    ["text", "author", "tag"].forEach((name) => { field(name).value = ""; });
+    apply();
+    field("text").focus();
+  });
+  apply();
+});
 """
  
  
@@ -401,6 +457,49 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
         return False, "Error", str(error)
  
  
+def _filter_options(values: list[str]) -> str:
+    """Options for a filter list; spellings that differ only in case are one entry."""
+    unique: dict[str, str] = {}
+    for value in values:
+        unique.setdefault(value.lower(), value)
+    return "".join(f'<option value="{escape(key)}">{escape(unique[key])}</option>' for key in sorted(unique))
+
+
+def _render_catalog_item(module: ModuleInfo) -> str:
+    tags = "".join(f'<span class="tag">{escape(tag)}</span>' for tag in module.tags) or "No tags"
+    problem = f'<p class="problem">{escape(module.problem)}</p>' if module.problem else ""
+    search = " ".join([module.title, module.author, *module.tags]).lower()
+    tag_keys = json.dumps([tag.lower() for tag in module.tags])
+    return (
+        f'<li class="catalog-item" data-search="{escape(search)}"'
+        f' data-author="{escape(module.author.lower())}" data-tags="{escape(tag_keys)}">'
+        f"<strong>{escape(module.title)}</strong>"
+        f'<a class="dl" href="/download/modules/{quote(module.filename)}"'
+        f' aria-label="Download {escape(module.title)}">download</a>'
+        f"<p>Author: {escape(module.author or 'not set')} · Version: {escape(module.version or 'not set')}"
+        f" · File: {escape(module.filename)}</p>"
+        f"<p>{tags}</p>{problem}</li>"
+    )
+
+
+def _render_catalog(modules: list[ModuleInfo]) -> str:
+    """Searchable module list; filtering happens in the browser (CATALOG_SCRIPT)."""
+    if not modules:
+        return '<p class="module-list-empty">No modules yet. Create, upload or import one first.</p>'
+    authors = _filter_options([module.author for module in modules if module.author])
+    tags = _filter_options([tag for module in modules for tag in module.tags])
+    return f"""<div class="catalog">
+            <label>Search title, author or tag<input type="search" data-filter="text" placeholder="java"></label>
+            <div class="inline">
+              <label>Author<select data-filter="author"><option value="">All authors</option>{authors}</select></label>
+              <label>Tag<select data-filter="tag"><option value="">All tags</option>{tags}</select></label>
+            </div>
+            <button type="button" class="secondary catalog-reset">Reset filters</button>
+            <p class="help catalog-count" role="status"></p>
+            <ul class="catalog-list">{"".join(map(_render_catalog_item, modules))}</ul>
+          </div>"""
+
+
 def _render_page(result_html: str = "") -> str:
     manifests = _list_files(BASE_DIR / "Courses", "*.y*ml")
     imports = _list_files(BASE_DIR / "Import", "*.md")
@@ -458,6 +557,7 @@ def _render_page(result_html: str = "") -> str:
       <aside class="card action-menu">
         <h2>Actions</h2>
         <button class="action-btn active" type="button" data-action-target="create-module">Create Module</button>
+        <button class="action-btn" type="button" data-action-target="search-modules">Search Modules</button>
         <button class="action-btn" type="button" data-action-target="upload">Upload Files</button>
         <button class="action-btn" type="button" data-action-target="import-module">Import Single File</button>
         <button class="action-btn" type="button" data-action-target="import-all">Process Import Folder</button>
@@ -481,6 +581,11 @@ def _render_page(result_html: str = "") -> str:
           </form>
         </article>
  
+        <article class="card action-card" data-action-card="search-modules">
+          <h2>Search Modules</h2>
+          {_render_catalog(list_modules(MODULES_PATH))}
+        </article>
+
         <article class="card action-card" data-action-card="upload">
           <h2>Upload Markdown Files</h2>
           <form method="post" action="/upload" enctype="multipart/form-data">
@@ -640,6 +745,7 @@ def _render_page(result_html: str = "") -> str:
     const dropzone = document.getElementById("dropzone");
     ["dragenter", "dragover"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.add("over")));
     ["dragleave", "drop"].forEach((name) => dropzone.addEventListener(name, () => dropzone.classList.remove("over")));
+    {CATALOG_SCRIPT}
   </script>
 </body>
 </html>

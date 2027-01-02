@@ -72,6 +72,8 @@ The repository includes a minimal browser UI that covers all user-facing scripts
 - `compose_course.py`
 - `build_course.py`
 
+It also offers a module search, see [Search modules (US-5.1)](#search-modules-us-51).
+
 Start it locally:
 
 ```sh
@@ -89,8 +91,26 @@ Or start it in Docker:
 docker compose up --build ui
 ```
 
+The Docker UI runs on `http://127.0.0.1:8000`.
+
 The UI writes to the same project folders (`Modules/`, `build/`, `output/`,
 `Import/done/`) and shows success/error output directly after each action.
+
+## Search modules (US-5.1)
+
+Open the browser UI and choose **Search Modules** to find reusable modules:
+
+- **Search** matches title, author and tags while you type. With several words,
+  every word has to match, e.g. `daniela java`.
+- **Author** and **Tag** filters can be combined with the search.
+- Every module shows its title, author, version, tags and filename, plus a
+  download link.
+
+The metadata comes from the front matter of the files in `Modules/`. A module
+without a title is listed under its first `# heading` or its filename. Missing
+authors and versions are shown as "not set". A module with broken front matter
+stays in the list with an error message, so that it can be repaired.
+`Scripts/module_catalog.py` reads the metadata.
 
 ## Shared images (US-1.3)
 
@@ -247,7 +267,7 @@ python -m unittest discover -s Tests -v
 docker compose config --quiet
 ```
 
-Tests cover course references, image resolution/reuse, missing-asset errors,
+Tests cover course references, module search metadata, image resolution/reuse, missing-asset errors,
 module metadata removal, theme selection and renderer error handling. For visual
 verification, build the demo and inspect the logo, footer, page numbers and the
 same diagram on both content slides. The historical `Marp Vorlage von Rea/`
