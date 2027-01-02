@@ -25,7 +25,8 @@ COPY Modules/ ./Modules/
 COPY Courses/ ./Courses/
 COPY Assets/ ./Assets/
 
-RUN mkdir -p /app/output /app/build \
+# Import must exist and belong to node, otherwise its volume is created for root.
+RUN mkdir -p /app/output /app/build /app/Import \
  && chown -R node:node /app
 
 ENV PATH="/opt/venv/bin:/app/node_modules/.bin:${PATH}"
