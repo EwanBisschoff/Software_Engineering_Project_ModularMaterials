@@ -393,3 +393,62 @@ Use:
 `<!-- _class: exercise -->`
 
 Displays exercises in a separate styled area.
+
+
+## Module Versioning (US-4.1)
+
+Git is used to track module changes, including who changed a module, when it was changed and what was changed.
+
+### Branching Convention
+
+- `main`: Stable project version.
+- `feature/us-X.X-description`: New features.
+- `fix/description`: Bug fixes.
+- Personal branches such as `fatma-us-4.1` are also supported.
+- Changes are integrated into main through pull requests.
+
+### Commit Convention
+
+Commit messages should be short, clear and describe the changes.
+
+Examples:
+
+- `feat: add module versioning`
+- `fix: correct module content`
+- `docs: update module documentation`
+
+### Module Versioning
+
+Each Markdown module contains a version in its YAML frontmatter.
+
+Example:
+
+```yaml
+version: "1.0"
+```
+
+- Increase to `1.1` for minor changes.
+- Increase to `2.0` for major changes.
+
+### Git Tags
+
+Git tags connect module versions to specific commits.
+
+Naming convention:
+
+`module/<module-name>/v<version>`
+
+Example:
+
+`module/introduction-to-software-engineering/v1.0`
+
+### Change History
+
+The following commands show the history and changes of a module:
+
+```bash
+git log -- Modules/introduction-to-software-engineering.md
+git log -p -- Modules/introduction-to-software-engineering.md
+```
+
+This allows course authors to track the author, date and content of each change.
