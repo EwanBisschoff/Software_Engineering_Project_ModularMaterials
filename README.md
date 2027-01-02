@@ -92,7 +92,9 @@ Or start it in Docker:
 docker compose up --build ui
 ```
 
-The Docker UI runs on `http://127.0.0.1:8000`.
+The Docker UI runs on `http://127.0.0.1:8000`. **Build PDF** offers the `docker`
+renderer only where Docker is installed. Inside the container it uses `local`,
+the Marp installation of the container.
 
 The UI writes to the same project folders (`Modules/`, `build/`, `output/`,
 `Import/done/`) and shows success/error output directly after each action.

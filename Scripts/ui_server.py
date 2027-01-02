@@ -13,6 +13,7 @@ from email.parser import BytesParser #email because of multipart/form-data parsi
 from email.policy import HTTP # see above, reads web text
 import json
 import os #for os.sep -> platform independent path separator
+import shutil
 import re #replace invalid characters in filename
 
 from build_course import build_course, load_manifest
@@ -419,6 +420,11 @@ def _get_field(form: dict[str, list[str]], name: str, default: str = "") -> str:
     return (form.get(name, [default])[0] or default).strip()
  
  
+def _renderers() -> list[str]:
+    """Available renderers, default first. The UI container has Marp but no Docker."""
+    return ["docker", "local"] if shutil.which("docker") else ["local"]
+ 
+ 
 def _bool_field(form: dict[str, list[str]], name: str) -> bool:
     return _get_field(form, name).lower() in {"1", "on", "true", "yes"}
  
@@ -629,7 +635,7 @@ def _execute(action: str, form: dict[str, list[str]]) -> tuple[bool, str, str]:
  
         if action == "build-course":
             manifest = _get_field(form, "manifest")
-            renderer = _get_field(form, "renderer", "docker")
+            renderer = _get_field(form, "renderer", _renderers()[0])
             marp = _get_field(form, "marp", "marp") or "marp"
             prepare_only = _bool_field(form, "prepare_only")
             if not manifest:
@@ -880,8 +886,7 @@ def _render_page(result_html: str = "", draft: CourseDraft | None = None, active
             <div class="inline">
               <label>Renderer
                 <select name="renderer">
-                  <option value="docker">docker</option>
-                  <option value="local">local</option>
+                  {"".join(f'<option value="{name}">{name}</option>' for name in _renderers())}
                 </select>
               </label>
               <label>Marp binary<input name="marp" value="marp"></label>
