@@ -66,13 +66,14 @@ directory when given correct script, manifest and executable paths.
 
 The repository includes a minimal browser UI that covers all user-facing scripts:
 
-- `create_course.py` (title, ordered modules, per-course theme)
+- `create_course.py` (create and edit courses: title, ordered modules, per-course theme)
 - `create_module.py`
 - `import_module.py` (single file and full `Import/` batch)
 - `compose_course.py`
 - `build_course.py`
 
-It also offers a module search, see [Search modules (US-5.1)](#search-modules-us-51).
+It also offers a module search, see [Search modules (US-5.1)](#search-modules-us-51),
+and a course builder, see [Build and edit a course by clicking (US-5.2)](#build-and-edit-a-course-by-clicking-us-52).
 
 Start it locally:
 
@@ -111,6 +112,25 @@ without a title is listed under its first `# heading` or its filename. Missing
 authors and versions are shown as "not set". A module with broken front matter
 stays in the list with an error message, so that it can be repaired.
 `Scripts/module_catalog.py` reads the metadata.
+
+## Build and edit a course by clicking (US-5.2)
+
+No YAML is needed. Open the browser UI and choose **Create Course**:
+
+1. Find modules with the same search and filters as in **Search Modules**. Drag a
+   module into the course list, or press **Add**.
+2. Put the modules in teaching order by dragging them, or with **Up** and **Down**.
+   **Remove** takes a module out of the course, the module file stays.
+3. Enter a title, optionally a filename and theme, and press **Create Course**.
+
+The UI saves a validated manifest in `Courses/`. If saving fails, for example
+because the filename is taken, the entered course stays in the form.
+
+To change a course, press **edit** next to it under **Available Courses** and save
+with **Save Changes**. This replaces the manifest and keeps its filename. Comments
+in the YAML file are lost, and `id` or filename entries are saved as `path`
+entries. Courses that use modules outside `Modules/`, or whose modules are
+missing, cannot be opened in the builder; edit their YAML file instead.
 
 ## Shared images (US-1.3)
 
@@ -216,7 +236,8 @@ python Scripts/create_course.py "Minimal course" shared-assets-demo.md --theme .
 This saves `Courses/my-course.yaml` (or `minimal-course.yaml`) and refuses to
 overwrite an existing file. Use `--filename another-name.yaml` to choose a filename.
 At least one existing module is required; module sources are never copied.
-In the UI, add modules using the picker, then edit the lines to reorder or remove them.
+In the UI, arrange the modules by clicking or dragging, see
+[US-5.2](#build-and-edit-a-course-by-clicking-us-52).
 After saving, select the new manifest in **Validate Manifest** or **Build PDF**.
 
 Manifests accept an optional `theme` field; omitting it selects the existing FHTW
@@ -267,7 +288,7 @@ python -m unittest discover -s Tests -v
 docker compose config --quiet
 ```
 
-Tests cover course references, module search metadata, image resolution/reuse, missing-asset errors,
+Tests cover course references, module search metadata, creating and editing courses in the UI, image resolution/reuse, missing-asset errors,
 module metadata removal, theme selection and renderer error handling. For visual
 verification, build the demo and inspect the logo, footer, page numbers and the
 same diagram on both content slides. The historical `Marp Vorlage von Rea/`

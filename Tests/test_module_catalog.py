@@ -62,8 +62,8 @@ class ModuleCatalogTests(unittest.TestCase):
         self.assertIn('data-action-target="search-modules"', page)
         self.assertNotIn("<script>x", page)
         self.assertIn('data-author="a &quot; b"', page)
-        # Java and java are one filter entry
-        self.assertEqual(page.count('<option value="java">'), 1)
+        # Java and java are one filter entry in every list
+        self.assertEqual(page.count('<option value="java">'), page.count('<div class="catalog">'))
         self.assertIn('<option value="bob">Bob</option>', page)
 
     def test_page_without_modules(self):

@@ -314,7 +314,35 @@ If an image is missing, the build stops and reports:
 - the original image reference, and
 - the expected file path.
 
+### Find existing modules (US-5.1)
+
+Before writing a new module, check whether a reusable one exists. Start the browser UI:
+
+```sh
+docker compose up --build ui
+```
+
+Open `http://127.0.0.1:8000` and choose **Search Modules**.
+
+- Type a title, tag or author into the search field. The list updates while you type.
+- Narrow the list with the **Author** and **Tag** filters.
+- Every module shows its title, author, version, tags and filename.
+
+Modules with good metadata are easier to find, so fill in `title`, `author`, `version` and `tags`.
+
 ## 8. Create a course
+
+### In the browser, without YAML (US-5.2)
+
+1. Start the browser UI with `docker compose up --build ui` and open `http://127.0.0.1:8000`.
+2. Choose **Create Course**.
+3. Search for modules. Drag them into the course list, or press **Add**.
+4. Change the order by dragging, or with **Up** and **Down**. **Remove** takes a module out of the course.
+5. Enter a title, optionally a filename and theme, and press **Create Course**.
+
+To change a course later, press **edit** next to it under **Available Courses**, then **Save Changes**. Saving replaces the course file, so comments written into the YAML by hand are lost.
+
+### As a YAML file
 
 A course is a YAML file in `Courses/`. It references modules but does not copy their content.
 
