@@ -169,7 +169,9 @@ class BuildCourseTests(unittest.TestCase):
         self.assertLess(text.index("# Title"), text.index("# All Titles"))
         self.assertLess(text.index("# All Titles"), text.index("## Content"))
         css = path.with_suffix(".css").read_text(encoding="utf-8")
-        self.assertIn("data:image/jpeg;base64,", metadata["header"])
+        # The logo is part of the cover slide in the theme, not a header on every slide.
+        self.assertNotIn("header", metadata)
+        self.assertIn("data:image/jpeg;base64,", css)
         self.assertNotIn("/project/Theme", css)
 
     def test_missing_asset_prevents_renderer_and_output_creation(self):

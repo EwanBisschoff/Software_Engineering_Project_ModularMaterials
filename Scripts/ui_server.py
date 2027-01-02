@@ -20,8 +20,10 @@ from create_course import create_course
 from import_module import ( #change later
     IMPORT_DIR,
     MODULES_DIR,
+    MissingMetadataError,
     find_import_files,
     import_module,
+    import_text,
     move_to_done,
 )
 
